@@ -6521,6 +6521,16 @@ async function hidxEnsure(fromYm){
       }
       out.idx[cfg.key] = { d, c };
     }catch(e){ if(!cfg.opt) throw e; } }));
+    // 저장분과 날짜별로 합침(2026-12-03): 새로 받은 날짜는 새 값, 응답에 없는 과거 날짜·받기 실패한 종목은 저장분 유지
+    const prev = hidxData && hidxData.idx || {};
+    HIDX.forEach(cfg => {
+      const o = prev[cfg.key], n = out.idx[cfg.key];
+      if(!o || !o.d || !o.d.length) return;
+      if(!n){ out.idx[cfg.key] = { d: o.d.slice(), c: o.c.slice() }; return; }
+      const m = new Map(o.d.map((x, i) => [x, o.c[i]])); n.d.forEach((x, i) => m.set(x, n.c[i]));
+      const ks = [...m.keys()].sort(); out.idx[cfg.key] = { d: ks, c: ks.map(k => m.get(k)) };
+    });
+    if(hidxData && hidxData.from < out.from) out.from = hidxData.from;
     hidxData = out; try{ localStorage.setItem(HIDX_KEY, JSON.stringify(out)); }catch(e){}
     if(state.activeId === '__history__' && !historyListMode) render();
   }catch(e){ hidxFailAt = Date.now(); }
