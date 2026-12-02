@@ -6481,7 +6481,7 @@ function buildAccountTypeFilteredSnapshots(snapshots, accountTypes){
 // 지수선: 코스피·나스닥·S&P 일별 종가를 하루 한 번 받아 기기에 저장. 선택 기간 첫 달의 자산 금액에 시작점을 맞춰 같은 축에 그림(입출금이 있으면 자산선과 직접 비교는 어긋남 — 사용자 인지)
 const HIST_NEW = true;
 const HIDX = [ { key:'kospi', sym:'^KS11', name:'코스피', color:'#F2A65A' }, { key:'ndx', sym:'^IXIC', name:'나스닥', color:'#E87BA4' }, { key:'spx', sym:'^GSPC', name:'S&P', color:'#5FB8E0' },
-  { key:'us10y', sym:'^TNX', name:'미국채10년', color:'#B39DDB', opt:true }, { key:'usdkrw', sym:'KRW=X', name:'달러환율', color:'#7CC4A0', opt:true } ];   // 2026-12-03 미국채 10년·달러 환율 추가(opt = 실패해도 지수선은 살림)   // 색 = 200일선 붕괴 사례 페이지의 지수 색(crash200.js XC)
+  { key:'us10y', sym:'^TNX', name:'채권보유시', color:'#B39DDB', opt:true, bond:true }, { key:'usdkrw', sym:'KRW=X', name:'환차손익', color:'#7CC4A0', opt:true } ];   // 2026-12-03 미국채 10년 보유(달러 기준 총수익)·달러 현금 보유(원화 기준) 추가(opt = 실패해도 지수선은 살림)   // 색 = 200일선 붕괴 사례 페이지의 지수 색(crash200.js XC)
 const HIDX_KEY = 'moneypie:idxhist2', HLINE_KEY = 'moneypie:histlines';   // idxhist → idxhist2(2026-11-25): 빈 종가 채우기 반영하려고 오늘 이미 저장한 자료도 다시 받게
 let hidxData = null, hidxBusy = false, hidxFailAt = 0;
 let historyLineOff = (() => { try{ const v = JSON.parse(localStorage.getItem(HLINE_KEY) || 'null'); if(v && typeof v === 'object') return v; }catch(e){} return { '국내': true, '해외': true, 'S&P': true }; })();   // 처음엔 자산·코스피·나스닥만(마통은 자료 있으면 표시)
@@ -6527,8 +6527,22 @@ async function hidxEnsure(fromYm){
   finally{ hidxBusy = false; }
 }
 // labels = 화면에 그리는 달(YYYYMM)들. 각 달의 마지막 개장일 종가를 점으로, 그 사이 일별 종가를 궤적으로. base = 첫 달 자산
+// 채권보유시(2026-12-03): 미국채 10년 금리(^TNX, %) → 10년 만기 액면채를 계속 들고 있을 때의 달러 기준 총수익 지수(시작 100)
+// 매일: 전날 금리 = 쿠폰(반년 지급)인 액면채를 오늘 금리·남은 만기(10년 − 지난 날수)로 다시 값 매김 + 지난 날수만큼 이자. 이자는 바로 재투자, 보수·세금 없음
+function hidxBondTR(sr){
+  if(sr._tr) return sr._tr;
+  const d = sr.d, c = sr.c, v = [100];
+  for(let i = 1; i < d.length; i++){
+    const y0 = c[i-1] / 100, y1 = c[i] / 100, dt = Math.max(0, (Date.parse(d[i]) - Date.parse(d[i-1])) / 864e5) / 365;
+    let r = 0;
+    if(y0 > 0 && y1 > 0){ const n = 2 * (10 - dt), df = Math.pow(1 + y1 / 2, -n); r = (y0 / y1) * (1 - df) + df - 1 + y0 * dt; }
+    v.push(v[i-1] * (1 + r));
+  }
+  return (sr._tr = { d, c: v });
+}
 function hidxDense(cfg, labels, base){
-  const sr = hidxData && hidxData.idx && hidxData.idx[cfg.key]; if(!sr || !sr.d || !sr.d.length || !(base > 0) || labels.length < 2) return null;
+  let sr = hidxData && hidxData.idx && hidxData.idx[cfg.key];
+  if(sr && cfg.bond && sr.d && sr.d.length) sr = hidxBondTR(sr); if(!sr || !sr.d || !sr.d.length || !(base > 0) || labels.length < 2) return null;
   const endIdx = ym => { const lim = ym.slice(0,4) + '-' + ym.slice(4,6) + '-31'; let lo = 0, hi = sr.d.length - 1, r = -1; while(lo <= hi){ const m = (lo + hi) >> 1; if(sr.d[m] <= lim){ r = m; lo = m + 1; } else hi = m - 1; } return r; };
   const e = labels.map(endIdx); if(e[0] < 0) return null;
   const b = sr.c[e[0]]; if(!(b > 0)) return null;
